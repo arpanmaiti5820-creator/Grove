@@ -1,0 +1,11 @@
+# Optional local MongoDB for development and tests.
+services:
+  mongo:
+    image: mongo:8.0
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - grove-data:/data/db
+
+volumes:
+  grove-data:

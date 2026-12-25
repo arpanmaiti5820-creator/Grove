@@ -1,0 +1,42 @@
+{
+  "name": "grove",
+  "version": "1.0.0",
+  "description": "Grove social network",
+  "main": "src/server.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "demo": "node src/server.js --demo",
+    "secret": "node -e \"console.log(require('node:crypto').randomBytes(48).toString('hex'))\""
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.12.1",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "file-type": "^21.3.4",
+    "google-auth-library": "^11.4.1",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "lucide": "^1.96.0",
+    "mongodb": "^7.10.1",
+    "multer": "^2.5.0",
+    "nodemailer": "^11.1.0",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
+  },
+  "engines": {
+    "node": ">=22.14.0"
+  }
+}
