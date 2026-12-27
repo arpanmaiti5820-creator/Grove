@@ -16,7 +16,7 @@ const app = express();
 if (process.env.NODE_ENV === 'production') {
     app.set('trust proxy', 1);
 }
-  server = createServer(app)
+const  server = createServer(app)
 const io = new Server(server, {
   allowRequest: (req, cb) => cb(null, !req.headers.origin || req.headers.origin === origin),
 })
