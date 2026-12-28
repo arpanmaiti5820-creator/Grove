@@ -40,6 +40,65 @@ function choice(v, options) {
   check(options.includes(v), 'Choose a valid option.')
   return v
 }
+// Signed multipart uploads bypass the SDK's streaming transport while preserving
+// authenticated delivery and the existing Grove media access checks.
+async function uploadToCloud(file, filename, mime) {
+  const cfg = cloud.config()
+  const { cloud_name, api_key, api_secret } = cfg
+  check(cloud_name && api_key && api_secret, 'Cloud media storage is not configured.', 503)
+  const prefix = new URL(cfg.upload_prefix || 'https://api.cloudinary.com')
+  check(prefix.protocol === 'https:' && !prefix.username && !prefix.password &&
+    (prefix.hostname === 'api.cloudinary.com' || /^api-[a-z0-9-]+\.cloudinary\.com$/.test(prefix.hostname)),
+    'Invalid cloud media storage endpoint.', 503)
+  const endpoint = new URL('/v1_1/' + encodeURIComponent(cloud_name) + '/' + resource(filename) + '/upload', prefix)
+  const assetId = publicId(filename)
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const params = {
+      public_id: assetId,
+      timestamp: Math.floor(Date.now() / 1000),
+      type: 'authenticated',
+      overwrite: 'false',
+    }
+    const signature = cloud.utils.api_sign_request(params, api_secret)
+    const form = new FormData()
+    for (const [key, value] of Object.entries(params)) form.append(key, String(value))
+    form.append('api_key', api_key)
+    form.append('signature', signature)
+    form.append('file', new Blob([file.buffer], { type: mime }), filename)
+    let response, result, networkError
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST', body: form, redirect: 'error', signal: AbortSignal.timeout(40000),
+      })
+      result = await response.json().catch(() => null)
+    } catch (error) {
+      networkError = error
+    }
+    if (response?.ok && result?.public_id === assetId &&
+      (!result.type || result.type === 'authenticated') &&
+      (!result.resource_type || result.resource_type === resource(filename))) {
+      return
+    }
+    const status = response?.status
+    let detail = String(result?.error?.message ||
+      networkError?.name || 'Unexpected or invalid upload response')
+    // Never print keys, secrets, signed request data or the full provider response.
+    for (const sensitive of [api_secret, api_key, signature, env.CLOUDINARY_URL]) {
+      if (sensitive) detail = detail.split(String(sensitive)).join('[redacted]')
+    }
+    detail = detail.replace(/cloudinary:\/\/[^\s]+/gi, '[redacted]').replace(/[\r\n]/g, ' ').slice(0, 350)
+    console.error('[Cloudinary upload]', { attempt, status: status || 'network', message: detail })
+    const retryable = !!networkError || status >= 500 || (response?.ok && !result)
+    if (attempt === 1 && retryable) {
+      await new Promise((resolve) => setTimeout(resolve, 750))
+      continue
+    }
+    if (status === 401 || status === 403)
+      check(false, 'Media storage authentication failed. Contact the administrator.', 502)
+    check(false, 'Media upload failed. Please try again later.', 502)
+  }
+}
+
 async function media(file, photoOnly = false) {
   if (!file) return null
   const type = await fileTypeFromBuffer(file.buffer)
@@ -51,16 +110,11 @@ async function media(file, photoOnly = false) {
       : 'Choose a JPG, PNG, GIF, WebP, MP4 or WebM file.',
   )
   const filename = (cloud ? 'c-' : '') + id() + '.' + type.ext
-  if (cloud)
-    await new Promise((resolve, reject) =>
-      cloud.uploader
-        .upload_stream(
-          { type: 'authenticated', resource_type: resource(filename), public_id: publicId(filename) },
-          (e, x) => (e ? reject(e) : resolve(x)),
-        )
-        .end(file.buffer),
-    )
-  else await fs.writeFile(path.join(uploads, filename), file.buffer, { flag: 'wx' })
+  if (cloud) await uploadToCloud(file, filename, type.mime)
+  else {
+    check(!production, 'Cloud media storage is not configured.', 503)
+    await fs.writeFile(path.join(uploads, filename), file.buffer, { flag: 'wx' })
+  }
   return { url: '/media/' + filename, kind: photo ? 'image' : 'video' }
 }
 async function discard(url) {
@@ -649,7 +703,7 @@ export function social(app, io) {
           'Choose one video for a reel.',
         )
       } catch (e) {
-        await Promise.all(gallery.map((m) => discard(m.url)))
+        await Promise.allSettled(gallery.map((m) => discard(m.url)))
         throw e
       }
       const p = {
